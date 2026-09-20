@@ -1842,6 +1842,19 @@ allocate_matrices_for_window_redisplay (struct window *w)
 void
 adjust_frame_glyphs (struct frame *f)
 {
+  if (f->dont_adjust_matrices > 0)
+    {
+      /* Not allowed to reallocate the glyph matrices when there is
+	 at least another function holding a pointer to an element in
+	 the matrix of one window in this frame.  Before returning,
+	 flag that a new redisplay is needed, so that when the pointer
+	 is released, redisplay can take place.  To state that a
+	 redisplay is needed, we reuse the same flag that is used when
+	 the font in one of the frame's windows has changed.  */
+      f->fonts_changed = true;
+      return;
+    }
+
   /* Block input so that expose events and other events that access
      glyph matrices are not processed while we are changing them.  */
   block_input ();

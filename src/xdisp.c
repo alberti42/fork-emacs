@@ -13962,9 +13962,18 @@ static Lisp_Object
 format_mode_line_unwind_data (struct frame *target_frame,
 			      struct buffer *obuf,
 			      Lisp_Object owin,
-			      bool save_proptrans)
+			      bool save_proptrans,
+			      bool restore_point,
+			      bool unwind_dont_adjust_matrices)
 {
   Lisp_Object vector, tmp;
+
+  /* By contract, TARGET_FRAME must always be provided.  */
+  eassert (target_frame);
+
+  /* By contract, when RESTORE_POINT is true, old window OWIN must be
+     provided.  */
+  eassert (!restore_point || !NILP (owin));
 
   /* Reduce consing by keeping one vector in
      Vwith_echo_area_save_vector.  */
@@ -13972,7 +13981,7 @@ format_mode_line_unwind_data (struct frame *target_frame,
   Vmode_line_unwind_vector = Qnil;
 
   if (NILP (vector))
-    vector = make_nil_vector (12);
+    vector = make_nil_vector (14);
 
   ASET (vector, 0, make_fixnum (mode_line_target));
   ASET (vector, 1, make_fixnum (MODE_LINE_NOPROP_LEN (0)));
@@ -13987,7 +13996,8 @@ format_mode_line_unwind_data (struct frame *target_frame,
     tmp = Qnil;
   ASET (vector, 6, tmp);
   ASET (vector, 7, owin);
-  if (target_frame)
+  ASET (vector, 8, target_frame->selected_window);
+  if (restore_point)
     {
       Lisp_Object buffer = XWINDOW (target_frame->selected_window)->contents;
       struct buffer *b = XBUFFER (buffer);
@@ -13996,7 +14006,6 @@ format_mode_line_unwind_data (struct frame *target_frame,
       /* Similarly to `with-selected-window', if the operation selects
 	 a window on another frame, we must restore that frame's
 	 selected window, and (for a tty) the top-frame.  */
-      ASET (vector, 8, target_frame->selected_window);
       if (FRAME_TERMCAP_P (target_frame))
 	ASET (vector, 9, FRAME_TTY (target_frame)->top_frame);
 
@@ -14008,6 +14017,9 @@ format_mode_line_unwind_data (struct frame *target_frame,
       ASET (vector, 11, build_marker (current_buffer, PT, PT_BYTE));
       current_buffer = cb;
     }
+
+  ASET (vector, 12, restore_point ? Qt : Qnil);
+  ASET (vector, 13, unwind_dont_adjust_matrices ? Qt : Qnil);
 
   return vector;
 }
@@ -14027,43 +14039,47 @@ unwind_format_mode_line (Lisp_Object vector)
   mode_line_string_face = AREF (vector, 4);
   mode_line_string_face_prop = AREF (vector, 5);
 
-  /* Select window before buffer, since it may change the buffer.  */
-  if (WINDOW_LIVE_P (old_window))
+  bool restore_point = EQ (AREF (vector, 12), Qt);
+  if (restore_point)
     {
-      /* If the operation that we are unwinding had selected a window
-	 on a different frame, reset its frame-selected-window.  For a
-	 text terminal, reset its top-frame if necessary.  */
-      if (WINDOW_LIVE_P (target_frame_window))
+      /* Select window before buffer, since it may change the buffer.  */
+      if (WINDOW_LIVE_P (old_window))
 	{
-	  Lisp_Object frame
-	    = WINDOW_FRAME (XWINDOW (target_frame_window));
-
-	  if (!EQ (frame, WINDOW_FRAME (XWINDOW (old_window))))
-	    Fselect_window (target_frame_window, Qt);
-
-	  if (!NILP (old_top_frame) && !EQ (old_top_frame, frame)
-	      /* This could've been destroyed during the formatting,
-		 possibly because the terminal was deleted.  */
-	      && FRAME_LIVE_P (XFRAME (old_top_frame)))
-	    Fselect_frame (old_top_frame, Qt);
-	}
-
-      Fselect_window (old_window, Qt);
-
-      /* Restore point of target_frame_window's buffer (Bug#32777).
-	 But do this only after old_window has been reselected to
-	 avoid that the window point of target_frame_window moves.  */
-      if (WINDOW_LIVE_P (target_frame_window))
-	{
-	  Lisp_Object buffer = AREF (vector, 10);
-
-	  if (BUFFER_LIVE_P (XBUFFER (buffer)))
+	  /* If the operation that we are unwinding had selected a window
+	     on a different frame, reset its frame-selected-window.  For a
+	     text terminal, reset its top-frame if necessary.  */
+	  if (WINDOW_LIVE_P (target_frame_window))
 	    {
-	      struct buffer *cb = current_buffer;
+	      Lisp_Object frame
+		= WINDOW_FRAME (XWINDOW (target_frame_window));
 
-	      current_buffer = XBUFFER (buffer);
-	      set_point_from_marker (AREF (vector, 11));
-	      current_buffer = cb;
+	      if (!EQ (frame, WINDOW_FRAME (XWINDOW (old_window))))
+		Fselect_window (target_frame_window, Qt);
+
+	      if (!NILP (old_top_frame) && !EQ (old_top_frame, frame)
+                  /* This could've been destroyed during the formatting,
+                     possibly because the terminal was deleted.  */
+		  && FRAME_LIVE_P (XFRAME (old_top_frame)))
+		Fselect_frame (old_top_frame, Qt);
+	    }
+
+	  Fselect_window (old_window, Qt);
+
+	  /* Restore point of target_frame_window's buffer (Bug#32777).
+	     But do this only after old_window has been reselected to
+	     avoid that the window point of target_frame_window moves.  */
+	  if (WINDOW_LIVE_P (target_frame_window))
+	    {
+	      Lisp_Object buffer = AREF (vector, 10);
+
+	      if (BUFFER_LIVE_P (XBUFFER (buffer)))
+		{
+		  struct buffer *cb = current_buffer;
+
+		  current_buffer = XBUFFER (buffer);
+		  set_point_from_marker (AREF (vector, 11));
+		  current_buffer = cb;
+		}
 	    }
 	}
     }
@@ -14086,6 +14102,19 @@ unwind_format_mode_line (Lisp_Object vector)
 
   if (dont_resize_frames > 0)
     dont_resize_frames--;
+
+  bool unwind_dont_adjust_matrices = EQ (AREF (vector, 13), Qt);
+  if (unwind_dont_adjust_matrices)
+    {
+      struct frame *f
+	= XFRAME (WINDOW_FRAME (XWINDOW (target_frame_window)));
+      /* The lifecycle of the counter `dont_adjust_matrices' is arranged
+	 so that it cannot take a zero value at this point; however, a
+	 safety clamp is added to ensure that even if the contract
+	 breaks in the future, the counter will never go negative.  */
+      if (FRAME_LIVE_P (f) && f->dont_adjust_matrices > 0)
+	f->dont_adjust_matrices--;
+    }
 }
 
 
@@ -14210,7 +14239,7 @@ gui_consider_frame_title (Lisp_Object frame)
 
       format_data = format_mode_line_unwind_data (f, current_buffer,
 						  selected_window,
-						  false);
+						  false, true, false);
       record_unwind_protect (unwind_format_mode_line, format_data);
 
       Fselect_window (f->selected_window, Qt);
@@ -28279,12 +28308,28 @@ display_mode_line (struct window *w, enum face_id face_id, Lisp_Object format)
   it.paragraph_embedding = L2R;
 
   record_unwind_protect (unwind_format_mode_line,
-			 format_mode_line_unwind_data (NULL, NULL,
-						       Qnil, false));
+			 format_mode_line_unwind_data (it.f, NULL,
+						       Qnil, false,
+						       false, true));
+
+  /* DTRT: The counters below must be directly incremented after
+     registering unwind_format_mode_line; see also analogous use case in
+     format-mode-line for an extended explanation.  */
 
   /* We cannot allow frame-resizing as long as the code below runs,
      because that could invalidate the it.glyph_row->glyphs pointers.  */
   dont_resize_frames++;
+
+  /* We cannot allow the glyph matrix of this window to be reallocated
+     while we hold a pointer to its last row, which carries the mode
+     line; otherwise Emacs crashes.  Instead of selectively preventing
+     adjustment of the glyph matrix for this window only, we take the
+     simpler approach and prevent adjusting the glyph matrix of any
+     window in this frame.  The simpler approach is justified by the
+     fact that the race condition is sufficiently rare, but when it
+     happens it leads to an unrecoverable crash of the Emacs process
+     (see Bug#81903).  */
+  it.f->dont_adjust_matrices++;
 
   /* Temporarily make frame's keyboard the current kboard so that
      kboard-local variables in the mode_line_format will get the right
@@ -29179,19 +29224,30 @@ are the selected window and the WINDOW's buffer).  */)
 
   old_buffer = current_buffer;
 
+  struct frame *target_frame = XFRAME (WINDOW_FRAME (w));
+
   /* Save things including mode_line_proptrans_alist,
      and set that to nil so that we don't alter the outer value.  */
   record_unwind_protect (unwind_format_mode_line,
 			 format_mode_line_unwind_data
-			   (XFRAME (WINDOW_FRAME (w)),
-			    old_buffer, selected_window, true));
+			   (target_frame,
+			    old_buffer, selected_window, true,
+			    true, true));
+
+  /* DTRT: These counters must be directly incremented after registering
+     unwind_format_mode_line, avoiding any function in between that can
+     signal.  Otherwise, if something signals, the registered unwinding
+     function runs without the counter ever being incremented,
+     potentially leading to negative values.  */
+  dont_resize_frames++;
+  target_frame->dont_adjust_matrices++;
+
   mode_line_proptrans_alist = Qnil;
 
   Fselect_window (window, Qt);
   set_buffer_internal_1 (XBUFFER (buffer));
 
   init_iterator (&it, w, -1, -1, NULL, face_id);
-  dont_resize_frames++;
 
   /* Make sure `base_line_number` is fresh in case we encounter a `%l`.  */
   if (current_buffer == XBUFFER ((w)->contents)

@@ -745,6 +745,10 @@ struct frame
 
   /* Z-order of child frames.  */
   int z_order;
+
+  /* Counter.  When positive, there is at least one window in this
+     frame for which adjusting its glyph matrix is not allowed.  */
+  int dont_adjust_matrices;
 } GCALIGNED_STRUCT;
 
 /* Most code should use these functions to set Lisp fields in struct frame.  */
