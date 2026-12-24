@@ -327,4 +327,34 @@ int main () {
   (kill-buffer "*scratch*")
   (should-error (buffer-text-pixel-size "*scratch*")))
 
+(ert-deftest xdisp-tests--buffer-local-scroll-margin ()
+  "Test that redisplay uses the `scroll-margin' of the window's buffer.
+It used the value of the selected window's buffer when deciding whether
+to keep the start of a window that is not selected."
+  ;; Redisplay does not choose a window start in noninteractive sessions.
+  (skip-when noninteractive)
+  (let ((old-margin (default-value 'scroll-margin)))
+    (unwind-protect
+        (save-window-excursion
+          (with-temp-buffer
+            (delete-other-windows)
+            (let ((window (selected-window))
+                  (other (split-window-below))
+                  pos)
+              (dotimes (i 200)
+                (insert (format "line %d\n" i)))
+              (goto-char (point-min))
+              (forward-line 100)
+              (setq pos (point))
+              (setq-default scroll-margin 4)
+              (setq-local scroll-margin 0)
+              (set-window-buffer window (current-buffer))
+              (set-window-buffer other (messages-buffer))
+              (select-window other)
+              (set-window-point window pos)
+              (set-window-start window pos)
+              (redisplay t)
+              (should (= (window-start window) pos)))))
+      (setq-default scroll-margin old-margin))))
+
 ;;; xdisp-tests.el ends here

@@ -20689,8 +20689,6 @@ redisplay_window (Lisp_Object window, bool just_this_one_p)
 
   reconsider_clip_changes (w);
   frame_line_height = default_line_pixel_height (w);
-  margin = window_scroll_margin (w, MARGIN_IN_LINES);
-
 
   /* Has the mode line to be updated?  */
   update_mode_line = (w->update_mode_line
@@ -20758,6 +20756,10 @@ redisplay_window (Lisp_Object window, bool just_this_one_p)
      variables.  */
   record_unwind_current_buffer ();
   set_buffer_internal_1 (XBUFFER (w->contents));
+
+  /* This must come after selecting the buffer, since scroll-margin can
+     be buffer-local.  */
+  margin = window_scroll_margin (w, MARGIN_IN_LINES);
 
   current_matrix_up_to_date_p
     = (w->window_end_valid
