@@ -13411,8 +13411,29 @@ DEFUN ("image-cache-size", Fimage_cache_size, Simage_cache_size, 0, 0, 0,
   intmax_t total = 0;
 
   FOR_EACH_FRAME (tail, frame)
-    if (FRAME_WINDOW_P (XFRAME (frame)))
-      total += image_frame_cache_size (XFRAME (frame));
+    {
+      struct frame *f = XFRAME (frame);
+      if (!FRAME_WINDOW_P (f))
+	continue;
+
+      /* Frames can share an image cache, see share_image_cache.  Count
+	 each cache only for the first frame that uses it.  */
+      bool counted = false;
+      Lisp_Object tail1, frame1;
+      FOR_EACH_FRAME (tail1, frame1)
+	{
+	  if (EQ (frame1, frame))
+	    break;
+	  if (FRAME_IMAGE_CACHE (XFRAME (frame1)) == FRAME_IMAGE_CACHE (f))
+	    {
+	      counted = true;
+	      break;
+	    }
+	}
+
+      if (!counted)
+	total += image_frame_cache_size (f);
+    }
 
 #if defined (HAVE_WEBP) || defined (HAVE_GIF)
   struct anim_cache *pcache = anim_cache;

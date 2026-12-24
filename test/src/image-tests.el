@@ -66,4 +66,22 @@
   (should (init-image-library 'pbm)) ; built-in
   (should-not (init-image-library 'invalid-image-type)))
 
+(ert-deftest image-tests-image-cache-size/shared-cache ()
+  "A cache that several frames share is counted once."
+  (skip-unless (display-images-p))
+  (let ((image (create-image (concat "P5\n100 100\n255\n"
+                                     (make-string 10000 128))
+                             'pbm t))
+        frame)
+    (clear-image-cache t)
+    (image-size image t)
+    (let ((size (image-cache-size)))
+      (should (> size 0))
+      (unwind-protect
+          (progn
+            (setq frame (make-frame '((visibility . nil))))
+            (should (= size (image-cache-size))))
+        (when frame
+          (delete-frame frame))))))
+
 ;;; image-tests.el ends here
