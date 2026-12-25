@@ -3566,6 +3566,10 @@ static Lisp_Object
 frame_geometry (Lisp_Object frame, Lisp_Object attribute)
 {
   struct frame *f = decode_live_frame (frame);
+
+  if (FRAME_INITIAL_P (f) || !FRAME_NS_P (f))
+    return Qnil;
+
   Lisp_Object fullscreen_symbol = Fframe_parameter (frame, Qfullscreen);
   bool fullscreen = (EQ (fullscreen_symbol, Qfullboth)
 		     || EQ (fullscreen_symbol, Qfullscreen));
