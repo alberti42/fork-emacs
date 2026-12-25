@@ -1345,6 +1345,21 @@ POSITION can be a buffer position or a marker, and defaults to point."
               (setq new (nconc new (list key val))))))
           new)))
 
+(defun image--image-without-maps (image)
+  "Return a copy of IMAGE without its :map and :original-map.
+Pass this copy to `image-size' when IMAGE is modified afterwards.
+`image-size' puts the image it is given in the image cache, which holds
+the same list: if the list is then modified, the cached image is not
+found again, and stays in the cache until it is evicted."
+  (cons (pop image)
+        (let ((new nil))
+          (while image
+            (let ((key (pop image))
+                  (val (pop image)))
+              (unless (memq key '(:map :original-map))
+                (setq new (nconc new (list key val))))))
+          new)))
+
 (declare-function image-size "image.c" (spec &optional pixels frame))
 
 (defun image--current-scaling (image new-image)
@@ -1438,7 +1453,8 @@ Return a copy of :original-map transformed based on IMAGE's :scale,
 When :rotation is not a multiple of 90, return copy of :original-map."
   (when-let* ((map (image-property image :original-map)))
     (setq map (copy-tree map t))
-    (let* ((size (image-size image t))
+    (let* ((unmapped (image--image-without-maps image))
+           (size (image-size unmapped t))
            ;; The image can be scaled for many reasons (:scale,
            ;; :max-width, etc), so using `image--current-scaling' to
            ;; calculate the current scaling is the correct method.  But,
@@ -1446,7 +1462,7 @@ When :rotation is not a multiple of 90, return copy of :original-map."
            ;; duplicated here to save the a call to `image-size'.
            (scale (/ (float (car size))
                      (car (image-size
-                           (image--image-without-parameters image) t))))
+                           (image--image-without-parameters unmapped) t))))
            (rotation (image--compute-rotation image))
            ;; Image is flipped only if rotation is a multiple of 90,
            ;; including 0.
@@ -1473,7 +1489,8 @@ If IMAGE lacks :map property, return nil.
 When there is no transformation, return copy of :map."
   (when-let* ((original-map (image-property image :map)))
     (setq original-map (copy-tree original-map t))
-    (let* ((size (image-size image t))
+    (let* ((unmapped (image--image-without-maps image))
+           (size (image-size unmapped t))
            ;; The image can be scaled for many reasons (:scale,
            ;; :max-width, etc), so using `image--current-scaling' to
            ;; calculate the current scaling is the correct method.  But,
@@ -1481,7 +1498,7 @@ When there is no transformation, return copy of :map."
            ;; duplicated here to save the a call to `image-size'.
            (scale (/ (float (car size))
                      (car (image-size
-                           (image--image-without-parameters image) t))))
+                           (image--image-without-parameters unmapped) t))))
            (rotation (image--compute-rotation image))
            ;; Image is flipped only if rotation is a multiple of 90
            ;; including 0.

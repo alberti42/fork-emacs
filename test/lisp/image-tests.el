@@ -184,6 +184,37 @@
            (got-original-map (image-property image :original-map)))
       (should (equal got-original-map original-map-other)))))
 
+(ert-deftest image-create-image-with-map/measured-specs-unmodified ()
+  "Test that `create-image' does not modify a spec it has measured.
+`image-size' puts the spec in the image cache, where a modified spec is
+not found again."
+  (let ((map '(((rect . ((0 . 0) . (1 . 1))) a)))
+        measured)
+    (cl-letf (((symbol-function 'image-size)
+               (lambda (spec &rest _)
+                 (push (cons spec (copy-tree spec)) measured)
+                 '(10 . 10))))
+      (create-image "P1\n1 1\n0\n" 'pbm t :map map)
+      (create-image "P1\n1 1\n0\n" 'pbm t :original-map map))
+    (should measured)
+    (pcase-dolist (`(,spec . ,copy) measured)
+      (should (equal spec copy)))))
+
+(ert-deftest image-create-image-with-map/cached-once ()
+  "Test that creating an image with a :map again loads nothing."
+  (skip-unless (display-images-p))
+  (let* ((data (concat "P5\n100 100\n255\n" (make-string 10000 128)))
+         (create (lambda ()
+                   (image-size (create-image data 'pbm t :map
+                                             (list '((rect . ((0 . 0) . (9 . 9)))
+                                                     a)))
+                               t)
+                   (image-cache-size)))
+         (size (progn (clear-image-cache t) (funcall create))))
+    (should (> size 0))
+    (should (= size (funcall create)))
+    (should (= size (funcall create)))))
+
 (defun image-tests--map-equal (a b &optional tolerance)
   "Return t if maps A and B have the same coordinates within TOLERANCE.
 Since image sizes calculations vary on different machines, this function
