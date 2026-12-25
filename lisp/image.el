@@ -552,12 +552,8 @@ Images should not be larger than specified by `max-image-size'."
             (setq image (nconc image
                                (list :transform-smoothing
                                      value))))))
-      ;; Add original map from map.
-      (when (and (plist-get props :map)
-                 (not (plist-get props :original-map)))
-        (setq image (nconc image (list :original-map
-                                       (image--compute-original-map image)))))
-      ;; Add map from original map.
+      ;; Add map from original map.  The converse is left to
+      ;; `image--ensure-original-map', because it loads the image.
       (when (and (plist-get props :original-map)
                  (not (plist-get props :map)))
         (setq image (nconc image (list :map
@@ -1326,14 +1322,25 @@ POSITION can be a buffer position or a marker, and defaults to point."
       (plist-put (cdr image) :type 'imagemagick))
     image))
 
+(defun image--ensure-original-map (image)
+  "Add an :original-map to IMAGE if it has a :map but no :original-map.
+Call this before changing the :scale, :rotation or :flip of IMAGE, while
+its :map still fits it.  `create-image' does not add the :original-map,
+because computing it loads the image."
+  (when (and (image-property image :map)
+             (not (image-property image :original-map)))
+    (setf (image-property image :original-map)
+          (image--compute-original-map image))))
+
 (defun image--change-size (factor &optional position)
-  (let* ((image (image--get-imagemagick-and-warn position))
-         (new-image (image--image-without-parameters image))
-         (scale (image--current-scaling image new-image)))
-    (setcdr image (cdr new-image))
-    (plist-put (cdr image) :scale (* scale factor))
-    (when (and (image-property image :original-map) image-recompute-map-p)
-      (setf (image-property image :map) (image--compute-map image)))))
+  (let ((image (image--get-imagemagick-and-warn position)))
+    (image--ensure-original-map image)
+    (let* ((new-image (image--image-without-parameters image))
+           (scale (image--current-scaling image new-image)))
+      (setcdr image (cdr new-image))
+      (plist-put (cdr image) :scale (* scale factor))
+      (when (and (image-property image :original-map) image-recompute-map-p)
+        (setf (image-property image :map) (image--compute-map image))))))
 
 (defun image--image-without-parameters (image)
   (cons (pop image)
@@ -1381,6 +1388,7 @@ When user option `image-recompute-map-p' is non-nil, the image's `:map'
 is recomputed to fit the newly transformed image."
   (interactive (and current-prefix-arg '(-90)))
   (let ((image (image--get-imagemagick-and-warn)))
+    (image--ensure-original-map image)
     (setf (image-property image :rotation)
           (float (mod (+ (or (image-property image :rotation) 0)
                          (or angle 90))
@@ -1416,6 +1424,7 @@ is recomputed to fit the newly transformed image."
   (interactive)
   (let ((image (image--get-image)))
     (image-flush image)
+    (image--ensure-original-map image)
     (setf (image-property image :flip)
           (not (image-property image :flip)))
     (when (and (image-property image :original-map) image-recompute-map-p)

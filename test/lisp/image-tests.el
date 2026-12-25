@@ -162,16 +162,17 @@
 ;;;; Transforming maps
 
 (ert-deftest image-create-image-with-map ()
-  "Test that `create-image' correctly adds :map and/or :original-map."
+  "Test that :map and :original-map are correctly computed from each other."
   (skip-unless (display-images-p))
   (let ((data "<svg width=\"30\" height=\"30\" version=\"1.1\" xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\"></svg>")
         (map '(((circle (1 .  1) .  1) a)))
         (original-map '(((circle (2 .  2) .  2) a)))
         (original-map-other '(((circle (3 . 3) . 3) a))))
-    ;; Generate :original-map from :map.
-    (let* ((image (create-image data 'svg t :map map :scale 0.5))
-           (got-original-map (image-property image :original-map)))
-      (should (equal got-original-map original-map)))
+    ;; Generate :original-map from :map, but not in `create-image'.
+    (let ((image (create-image data 'svg t :map map :scale 0.5)))
+      (should-not (image-property image :original-map))
+      (image--ensure-original-map image)
+      (should (equal (image-property image :original-map) original-map)))
     ;; Generate :map from :original-map.
     (let* ((image (create-image
                    data 'svg t :original-map original-map :scale 0.5))
@@ -182,7 +183,39 @@
                    data 'svg t :map map
                    :original-map original-map-other :scale 0.5))
            (got-original-map (image-property image :original-map)))
-      (should (equal got-original-map original-map-other)))))
+      (should (equal got-original-map original-map-other))
+      (image--ensure-original-map image)
+      (should (equal (image-property image :original-map)
+                     original-map-other)))))
+
+(ert-deftest image-create-image-with-map/not-loaded ()
+  "Test that `create-image' does not load an image given a :map."
+  (let ((map '(((rect . ((0 . 0) . (1 . 1))) a))))
+    (cl-letf (((symbol-function 'image-size)
+               (lambda (&rest _) (error "Image loaded"))))
+      (should (equal (image-property
+                      (create-image "P1\n1 1\n0\n" 'pbm t :map map) :map)
+                     map)))))
+
+(ert-deftest image-transform-image-with-map ()
+  "Test that the commands transforming an image keep its :map fitting."
+  (skip-unless (and (display-images-p) (image-type-available-p 'svg)))
+  (let ((data "<svg width=\"30\" height=\"20\" version=\"1.1\" xmlns=\"http://www.w3.org/2000/svg\"></svg>")
+        (map '(((rect . ((2 . 4) . (10 . 8))) a))))
+    (pcase-dolist
+        (`(,transform . ,expected)
+         `((,(lambda () (image--change-size 2)) . ((4 . 8) . (20 . 16)))
+           (,(lambda () (image-rotate 90)) . ((12 . 2) . (16 . 10)))
+           (,#'image-flip-horizontally . ((20 . 4) . (28 . 8)))
+           (,#'image-flip-vertically . ((2 . 12) . (10 . 16)))))
+      (with-temp-buffer
+        (insert-image (create-image data 'svg t :map map :scale 1))
+        (goto-char (point-min))
+        (funcall transform)
+        (let ((image (image--get-image)))
+          (should (equal (image-property image :original-map) map))
+          (should (equal (image-property image :map)
+                         `(((rect . ,expected) a)))))))))
 
 (ert-deftest image-create-image-with-map/measured-specs-unmodified ()
   "Test that `create-image' does not modify a spec it has measured.
@@ -272,6 +305,7 @@ corresponding coordinate in B.  When nil, TOLERANCE defaults to 5."
             ((poly . [58 322 44 320 30 308 20 292 14 272 10 250 14 228 20 208 30 192 44 182 58 178 74 182 86 192 98 208 104 228 106 250 104 272 98 292 86 308 74 320]) "c" (help-echo "C"))))
          (image (create-image svg-string 'svg t :map scaled-rotated-flipped-map
                               :scale 2 :rotation 90 :flip t)))
+    (image--ensure-original-map image)
     ;; Test that `image--compute-original-map' correctly generates
     ;; original-map when creating an already transformed image.
     (should (image-tests--map-equal (image-property image :original-map)

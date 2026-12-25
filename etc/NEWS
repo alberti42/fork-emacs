@@ -782,6 +782,12 @@ corresponding value is not as expected.
 Therefore, timestamps now default to '(TICKS . HZ)' form instead of the
 older '(HIGH LOW USEC PSEC)' form.
 
++++
+** 'create-image' no longer adds ':original-map' to an image with a ':map'.
+Computing it loaded the image two more times.  The commands that scale,
+rotate or flip an image, such as 'image-increase-size', now compute
+':original-map' before they first change the image.
+
 
 * Lisp Changes in Emacs 32.1
 
